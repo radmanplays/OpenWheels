@@ -1866,22 +1866,62 @@ def patch_engine_platform(cocos: Path) -> None:
     )
     device.write_text(source, encoding="utf-8")
 
+
+def patch_image(cocos: Path) -> None:
+    """Keep PNG RGBA bytes in channel order on the big-endian Xbox CPU.
+
+    Cocos' stock premultipliedAlpha() packs RGBA into a uint32_t using a
+    little-endian word layout. On PowerPC big-endian, that writes A,B,G,R
+    bytes into the decoded image before Texture2D sees it. Process channels
+    individually on Xbox so the texture bridge receives R,G,B,A bytes.
+    """
+    path = cocos / "cocos/platform/CCImage.cpp"
+    source = path.read_text(encoding="utf-8")
+    start = "void Image::premultipliedAlpha()\n{\n"
+    end = "\n}\n\n\nvoid Image::setPVRImagesHavePremultipliedAlpha"
+    if source.count(start) != 1 or source.count(end) != 1:
+        raise RuntimeError("Xbox PNG byte-order fix: premultipliedAlpha body not found uniquely")
+
+    original = source[source.index(start) + len(start):source.index(end, source.index(start))]
+    marker = "    unsigned int* fourBytes = (unsigned int*)_data;\n"
+    if original.count(marker) != 1:
+        raise RuntimeError("Xbox PNG byte-order fix: expected original packed-word premultiplication")
+    xbox = (
+        "    CCASSERT(_renderFormat == Texture2D::PixelFormat::RGBA8888, \"The pixel format should be RGBA8888!\");\n"
+        "#if defined(OW_XBOX360)\n"
+        "    for (int i = 0; i < _width * _height; ++i)\n"
+        "    {\n"
+        "        unsigned char* p = _data + i * 4;\n"
+        "        const unsigned int alpha = p[3];\n"
+        "        p[0] = static_cast<unsigned char>((static_cast<unsigned int>(p[0]) * (alpha + 1u)) >> 8);\n"
+        "        p[1] = static_cast<unsigned char>((static_cast<unsigned int>(p[1]) * (alpha + 1u)) >> 8);\n"
+        "        p[2] = static_cast<unsigned char>((static_cast<unsigned int>(p[2]) * (alpha + 1u)) >> 8);\n"
+        "    }\n"
+        "#else\n"
+        + original[original.index(marker):original.index("\n    _hasPremultipliedAlpha = true;", original.index(marker))]
+        + "\n#endif\n"
+        "    _hasPremultipliedAlpha = true;\n"
+    )
+    source = source[:source.index(start) + len(start)] + xbox + source[source.index(end, source.index(start)):]
+    path.write_text(source, encoding="utf-8")
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--cocos", type=Path, required=True, help="Cocos2d-x 3.17.2 checkout")
     args = parser.parse_args()
     cocos = args.cocos.resolve()
-    marker = cocos / ".openwheels-xbox360-patched-v3"
+    marker = cocos / ".openwheels-xbox360-patched-v4"
     previous_markers = (
         cocos / ".openwheels-xbox360-patched-v1",
         cocos / ".openwheels-xbox360-patched-v2",
+        cocos / ".openwheels-xbox360-patched-v3",
     )
     if marker.is_file():
-        print("Cocos XSDK/Xenos patch v3 already applied")
+        print("Cocos XSDK/Xenos patch v4 already applied")
         return
     if any(path.is_file() for path in previous_markers):
         raise RuntimeError(
-            "Cocos has an older OpenWheels Xbox patch; run tools/fetch_engine.sh --force "
+             "Cocos has an older OpenWheels Xbox patch; run tools/fetch_engine.sh --force "
             "to replace the patched checkout before applying this version"
         )
 
@@ -1900,7 +1940,8 @@ def main() -> None:
     clipping_rectangle_header = cocos / "cocos/2d/CCClippingRectangleNode.h"
     ui_layout = cocos / "cocos/ui/UILayout.cpp"
     network_downloader = cocos / "cocos/network/CCDownloader-curl.cpp"
-    required = (renderer, texture, glview, director, audio, gl_program, configuration, camera, camera_brush, grabber, render_texture, clipping_rectangle, clipping_rectangle_header, ui_layout, network_downloader)
+    image = cocos / "cocos/platform/CCImage.cpp"
+    required = (renderer, texture, glview, director, audio, gl_program, configuration, camera, camera_brush, grabber, render_texture, clipping_rectangle, clipping_rectangle_header, ui_layout, network_downloader, image)
     engine_required = (
         cocos / "cmake/Modules/CocosConfigDefine.cmake",
         cocos / "cmake/Modules/CocosConfigDepend.cmake",
@@ -1914,6 +1955,7 @@ def main() -> None:
     patch_renderer(renderer)
     patch_renderer_init(renderer)
     patch_texture2d(texture)
+    patch_image(cocos)
     patch_glview(glview)
     patch_director(director)
     patch_configuration(configuration)
@@ -1926,8 +1968,8 @@ def main() -> None:
     patch_clipping_rectangle(cocos)
     patch_engine_platform(cocos)
     patch_network(cocos)
-    marker.write_text("Cocos2d-x 3.17.2 OpenWheels Xbox patch v3\\n", encoding="utf-8")
-    print("Applied XSDK/Xenos renderer, Cocos 2D camera, HTTP/TLS, engine platform, capability, view, director and audio patches")
+    marker.write_text("Cocos2d-x 3.17.2 OpenWheels Xbox patch v4\\n", encoding="utf-8")
+    print("Applied XSDK/Xenos renderer, big-endian PNG, texture atlas, Cocos 2D camera, HTTP/TLS, engine platform, capability, view, director and audio patches")
 
 
 if __name__ == "__main__":
