@@ -1877,17 +1877,15 @@ def patch_image(cocos: Path) -> None:
     """
     path = cocos / "cocos/platform/CCImage.cpp"
     source = path.read_text(encoding="utf-8")
-    start = "void Image::premultipliedAlpha()\n{\n"
-    end = "\n}\n\n\nvoid Image::setPVRImagesHavePremultipliedAlpha"
-    if source.count(start) != 1 or source.count(end) != 1:
-        raise RuntimeError("Xbox PNG byte-order fix: premultipliedAlpha body not found uniquely")
-
-    original = source[source.index(start) + len(start):source.index(end, source.index(start))]
-    marker = "    unsigned int* fourBytes = (unsigned int*)_data;\n"
-    if original.count(marker) != 1:
-        raise RuntimeError("Xbox PNG byte-order fix: expected original packed-word premultiplication")
+    old = (
+        "    unsigned int* fourBytes = (unsigned int*)_data;\n"
+        "    for(int i = 0; i < _width * _height; i++)\n"
+        "    {\n"
+        "        unsigned char* p = _data + i * 4;\n"
+        "        fourBytes[i] = CC_RGB_PREMULTIPLY_ALPHA(p[0], p[1], p[2], p[3]);\n"
+        "    }\n"
+    )
     xbox = (
-        "    CCASSERT(_renderFormat == Texture2D::PixelFormat::RGBA8888, \"The pixel format should be RGBA8888!\");\n"
         "#if defined(OW_XBOX360)\n"
         "    for (int i = 0; i < _width * _height; ++i)\n"
         "    {\n"
@@ -1898,11 +1896,12 @@ def patch_image(cocos: Path) -> None:
         "        p[2] = static_cast<unsigned char>((static_cast<unsigned int>(p[2]) * (alpha + 1u)) >> 8);\n"
         "    }\n"
         "#else\n"
-        + original[original.index(marker):original.index("\n    _hasPremultipliedAlpha = true;", original.index(marker))]
-        + "\n#endif\n"
-        "    _hasPremultipliedAlpha = true;\n"
+        + old
+        + "#endif\n"
     )
-    source = source[:source.index(start) + len(start)] + xbox + source[source.index(end, source.index(start)):]
+    if source.count(old) != 1:
+        raise RuntimeError("Xbox PNG byte-order fix: original packed-word premultiplication not found uniquely")
+    source = source.replace(old, xbox, 1)
     path.write_text(source, encoding="utf-8")
 
 def main() -> None:
@@ -1921,7 +1920,7 @@ def main() -> None:
         return
     if any(path.is_file() for path in previous_markers):
         raise RuntimeError(
-             "Cocos has an older OpenWheels Xbox patch; run tools/fetch_engine.sh --force "
+            "Cocos has an older OpenWheels Xbox patch; run tools/fetch_engine.sh --force "
             "to replace the patched checkout before applying this version"
         )
 
