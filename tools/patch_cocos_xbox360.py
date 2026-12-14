@@ -356,8 +356,9 @@ def patch_texture2d(path: Path) -> None:
                 r = g = b = src[0]; a = src[1]; break;
             case Texture2D::PixelFormat::RGB565:
             {
-                uint16_t value;
-                std::memcpy(&value, src, sizeof(value));
+                // PVR packed pixels are serialized as little-endian 16-bit words.
+                const uint16_t value = static_cast<uint16_t>(src[0]) |
+                    (static_cast<uint16_t>(src[1]) << 8);
                 r = static_cast<uint8_t>(((value >> 11) & 0x1f) * 255 / 31);
                 g = static_cast<uint8_t>(((value >> 5) & 0x3f) * 255 / 63);
                 b = static_cast<uint8_t>((value & 0x1f) * 255 / 31);
@@ -365,8 +366,9 @@ def patch_texture2d(path: Path) -> None:
             }
             case Texture2D::PixelFormat::RGBA4444:
             {
-                uint16_t value;
-                std::memcpy(&value, src, sizeof(value));
+                // PVR packed pixels are serialized as little-endian 16-bit words.
+                const uint16_t value = static_cast<uint16_t>(src[0]) |
+                    (static_cast<uint16_t>(src[1]) << 8);
                 r = static_cast<uint8_t>(((value >> 12) & 0x0f) * 17);
                 g = static_cast<uint8_t>(((value >> 8) & 0x0f) * 17);
                 b = static_cast<uint8_t>(((value >> 4) & 0x0f) * 17);
@@ -375,8 +377,9 @@ def patch_texture2d(path: Path) -> None:
             }
             case Texture2D::PixelFormat::RGB5A1:
             {
-                uint16_t value;
-                std::memcpy(&value, src, sizeof(value));
+                // PVR packed pixels are serialized as little-endian 16-bit words.
+                const uint16_t value = static_cast<uint16_t>(src[0]) |
+                    (static_cast<uint16_t>(src[1]) << 8);
                 r = static_cast<uint8_t>(((value >> 11) & 0x1f) * 255 / 31);
                 g = static_cast<uint8_t>(((value >> 6) & 0x1f) * 255 / 31);
                 b = static_cast<uint8_t>(((value >> 1) & 0x1f) * 255 / 31);
