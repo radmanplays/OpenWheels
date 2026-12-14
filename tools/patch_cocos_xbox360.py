@@ -628,7 +628,8 @@ def patch_configuration(path: Path) -> None:
         "    _supportsATITC = false;\n"
         "    _supportsPVRTC = false;\n"
         "    _supportsNPOT = true;\n"
-        "    _supportsBGRA8888 = false;\n"
+        // BGRA source assets are converted to RGBA by xboxConvertPixelsToRgba.
+        "    _supportsBGRA8888 = true;\n"
         "    _supportsDiscardFramebuffer = false;\n"
         "    _supportsShareableVAO = false;\n"
         "    _supportsOESMapBuffer = false;\n"
